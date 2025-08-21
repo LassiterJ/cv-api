@@ -1,0 +1,60 @@
+# compose.yaml  — Docker Compose v2
+# Run normally (models-only bind mount):
+#   docker compose up --build
+#
+# Run with dev profile (full code bind + reload):
+#   docker compose --profile dev up --build
+#
+name: getDetections-api
+
+services:
+  cv-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cv-api:local
+    container_name: getDetections-api
+    environment:
+      # Point FastAPI/your app to the externalized weights
+      MODEL_PATH: /app/models/yolov8n.pt
+      LOG_LEVEL: info
+      # Add any other env you need here
+    ports:
+      - "8001:8001"
+    # Keep ONLY models outside the image by default
+    volumes:
+      - ./models:/app/models:rw
+    # Production-ish command (no reload; single worker). For multi-workers, see notes below.
+    command: uvicorn main:app --host 0.0.0.0 --port 8001
+    healthcheck:
+      # Fast but simple liveness check; swap to /healthz if you add one
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8001/docs >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+    # Uncomment if you have NVIDIA GPU support installed on the host
+    # (see docs below). Compose v2 device reservations:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+    # Optional: a "dev" profile to bind-mount the whole app for hot-reload
+    profiles: ["prod"]
+
+  cv-api-dev:
+    extends:
+      service: cv-api
+    container_name: getDetections-api-dev
+    profiles: ["dev"]
+    # bind entire project for live code edits
+    volumes:
+      - ./:/app
+      - ./models:/app/models:rw
+    command: uvicorn main:app --reload --host 0.0.0.0 --port 8001
